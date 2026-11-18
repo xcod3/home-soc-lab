@@ -1,0 +1,9 @@
+# Secrets
+.env
+*.env
+ossec.conf
+*.workflow.json
+
+# OS / editor
+.DS_Store
+.vscode/

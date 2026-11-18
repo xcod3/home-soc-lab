@@ -1,0 +1,34 @@
+# Lessons learned
+
+The general lessons. Details are in each [build-log](../build-log/) entry.
+
+## Troubleshooting method
+
+- **Go layer by layer.** For a log pipeline: is the packet there (tcpdump), accepted (`ossec.log`), stored (`logall`), decoded (`wazuh-logtest`), alerted (`alerts.json`), and forwarded (`integrations.log`)? Each check rules out one layer.
+- **Read the real error, not the summary.** Shuffle's generic "an error occurred" hid a plain Telegram `400 chat not found` one click deeper.
+- **Test with known-bad input.** One `curl -A "BlackSun"` exercises the IDS, the decoder, the rules, both integrations and Telegram in a single shot.
+
+## Networking
+
+- Apply bridge or netplan changes from a console, not over SSH.
+- Give servers a DHCP reservation in the gateway before binding services to an IP.
+- DNS can't carry ports. For port-free URLs, use a reverse proxy.
+- Bridged VMs talk to each other without passing the gateway, so the gateway's IDS can't see that traffic.
+
+## Running many services on one host
+
+- Check what owns a port before choosing one: `sudo ss -tlnp`. Wazuh already holds 443, 9200, 1514, 1515 and 514.
+- Change only the externally published port, not the container's internal one (IRIS's 502).
+- Cap memory for anything Java-based (OpenSearch at 1 GB).
+
+## Windows
+
+- KVM Windows guests need the virtio drivers (`viostor`, `NetKVM`) during setup.
+- Old images, like Windows Server 2008 R2, need hardware that matches what they were installed on (IDE, the `pc` chipset).
+- GPO startup scripts on Windows 11 need "Always wait for the network".
+
+## Security hygiene
+
+- Secrets end up in screenshots, browser tabs and exported workflows. Sanitize before sharing, and revoke anything that leaked.
+- Automate notifications first; automate actions only behind an approval step.
+- Write down accepted risks, with the reason and what covers them.

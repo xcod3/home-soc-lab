@@ -1,0 +1,43 @@
+# Roadmap
+
+I built this from the network inward, confirming that logs arrive before adding anything that attacks.
+
+## Done
+
+- [x] UCG Fiber installed; AT&T gateway in IP Passthrough, so the UCG holds the public IP
+- [x] Trusted, Lab and IoT / guest VLANs with zone-based firewall rules
+- [x] Wi-Fi on the U7 Pro, with SSIDs mapped to VLANs
+- [x] IDS/IPS on the UCG Fiber
+- [x] Fresh Ubuntu Server with Wazuh (native)
+- [x] UCG Fiber logs into Wazuh: CEF syslog, custom decoder and rules
+- [x] KVM/libvirt and Cockpit
+- [x] `br0` bridge and the `lab-bridge` libvirt network
+- [x] DC01 and the `homelab.internal` domain
+- [x] WS01 and WS02 joined to the domain
+- [x] Wazuh agents on DC01, WS01 and WS02
+- [x] Metasploitable3 (Ubuntu 14.04, Windows Server 2008 R2) on KVM
+- [x] Kali VM on the Mac mini
+- [x] Sysmon, advanced audit policy and PowerShell logging pushed by GPO
+- [x] Case management: DFIR-IRIS fed by Wazuh alerts at level 7 and above
+- [x] SOAR: Shuffle workflow, Telegram notifications for level 10 and above
+- [x] `.lab` DNS names in UniFi and a Caddy reverse proxy
+
+## Next
+
+- [ ] Confirm Sysmon and PowerShell events in Wazuh; take "monitored" snapshots
+- [ ] Decide IPS mode for attack tests: detect-only on the Lab VLAN, or allow-list Kali
+- [ ] Kali → Lab firewall policy in UniFi
+- [ ] First attack exercise from Kali, traced in Wazuh and IRIS
+- [ ] Shuffle approval step: Approve / Deny in Telegram before any automated action
+- [ ] Shuffle enrichment: VirusTotal and AbuseIPDB lookups on alert IPs and hashes
+- [ ] Suricata on `br0` to see traffic between VMs
+- [ ] Conditional forwarder for `lab` on DC01, so domain machines resolve `.lab` names
+
+## Later
+
+- [ ] WireGuard VPN on the UCG Fiber, with dynamic DNS
+- [ ] Raspberry Pi honeypot (OpenCanary) on the IoT VLAN with a Wazuh agent
+- [ ] Wazuh agents on the Macs and cloud VMs
+- [ ] Wireless monitoring: Kismet sensor on a Pi, alerts to Wazuh
+- [ ] Wireless attacks against my own SSIDs with a WiFi Pineapple, detected by Kismet
+- [ ] Splunk as a second SIEM, and a local LLM on the server's GPU

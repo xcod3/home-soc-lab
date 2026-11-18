@@ -1,0 +1,80 @@
+# Home SOC Lab
+
+A home lab built from scratch to practise security operations end to end:
+
+- **Network:** a segmented home network with a UniFi gateway doing IDS/IPS.
+- **Enterprise targets:** an Active Directory domain with Windows workstations and vulnerable targets on KVM.
+- **SOC stack:** Wazuh (SIEM), DFIR-IRIS (case management) and Shuffle (SOAR), with alerts sent to my phone.
+- **Attacker:** Kali, attacking all of it, with every step traced in the SIEM.
+
+![Network diagram](architecture/network-diagram.png)
+
+## What's running
+
+| Layer | Built with | Status |
+| --- | --- | --- |
+| Gateway and segmentation | UniFi Cloud Gateway Fiber, 3 VLANs, zone-based firewall, U7 Pro Wi-Fi | ✅ |
+| Network detection | UniFi IDS/IPS (Emerging Threats signatures) → Wazuh via CEF syslog | ✅ |
+| SIEM | Wazuh 4.14, native on Ubuntu Server 24.04 | ✅ |
+| Virtualization | KVM/libvirt with a `br0` bridge onto the Lab VLAN, managed with Cockpit | ✅ |
+| Enterprise network | `homelab.internal` AD domain: DC01 + two Windows 11 workstations | ✅ |
+| Vulnerable targets | Metasploitable3 (Ubuntu 14.04, Windows Server 2008 R2) | ✅ |
+| Endpoint telemetry | Wazuh agents, Sysmon and advanced audit policy pushed by GPO | ✅ |
+| Case management | DFIR-IRIS: every alert at level 7 and above becomes an IRIS alert | ✅ |
+| SOAR | Shuffle: level 10 and above go to Telegram | ✅ |
+| Access | `.lab` DNS names in UniFi + Caddy reverse proxy with its own certificate authority | ✅ |
+| Attacker | Kali in VMware on the Mac mini | ✅ |
+
+What's next is in the [roadmap](ROADMAP.md).
+
+## Alert pipeline
+
+```mermaid
+flowchart LR
+    UCG[UniFi IDS/IPS] -- CEF syslog --> W[Wazuh]
+    EP[DC01 / WS01 / WS02<br/>Sysmon, Security, PowerShell] -- agents --> W
+    W -- "level ≥ 7" --> IRIS[DFIR-IRIS<br/>alerts / cases]
+    W -- "level ≥ 7" --> SH[Shuffle]
+    SH -- "level ≥ 10" --> TG[Telegram]
+```
+
+Automation is **notify-only** by design. I run attacks from Kali and my Macs, so nothing gets blocked or closed automatically. Any future automated action will wait for my approval in Telegram first.
+
+## In this repo
+
+| Folder | What's in it |
+| --- | --- |
+| [`architecture/`](architecture/) | Network, VLANs, firewall rules, IP plan, server stack, `.lab` names |
+| [`build-log/`](build-log/) | How it was built, phase by phase: what broke and how I fixed it |
+| [`detections/`](detections/) | Custom Wazuh rules and the Windows logging setup (GPO, Sysmon, agent config) |
+| [`attack-scenarios/`](attack-scenarios/) | Attacks run against the lab, and what the SOC saw |
+| [`docs/lessons-learned.md`](docs/lessons-learned.md) | Every problem I hit, with cause and fix |
+
+## Component repos
+
+| Repo | What it is |
+| --- | --- |
+| [unifi-wazuh](https://github.com/xcod3/unifi-wazuh) | Decoder and rules that turn UniFi CEF logs into Wazuh alerts |
+| [wazuh-iris-shuffle](https://github.com/xcod3/wazuh-iris-shuffle) | Wazuh → DFIR-IRIS integration and the Shuffle → Telegram workflow |
+
+## Design decisions
+
+- **Wazuh runs natively, not in Docker.** It's the core of the lab and the heaviest service, and a native install is easier to tune and upgrade.
+- **The VMs are bridged onto the Lab VLAN rather than an isolated network.** That way Kali, running on the Mac mini in the Trusted VLAN, can reach them. This is an **accepted risk**, covered by the UCG's IDS/IPS and the Wazuh agents. An isolated libvirt network is defined and saved for malware work later.
+- **Traffic between VMs never passes the gateway's IDS.** It's switched inside the server on `br0`. That's a known blind spot: Wazuh agents cover part of it today, and Suricata on `br0` is next on the roadmap.
+- **Automation needs a human.** Shuffle notifies me but never acts by itself, so my own attack tests don't lock me out.
+- **Caddy owns port 443.** The Wazuh dashboard moved to 5601, so every service gets a `https://<name>.lab` address with no port and a trusted certificate.
+
+## Hardware
+
+| Device | Role |
+| --- | --- |
+| UniFi Cloud Gateway Fiber | Gateway, firewall, IDS/IPS, VPN, local DNS |
+| UniFi U7 Pro | Wi-Fi, one SSID per VLAN |
+| Ubuntu Server (with GPU) | Hypervisor, SIEM, SOC tools; later the LLM |
+| Mac mini (M6) | Desk workstation, Kali VM |
+| MacBook Air (M2) | Portable workstation |
+
+## License
+
+MIT. Configs and scripts are free to reuse.

@@ -1,0 +1,80 @@
+# Architecture
+
+![Network diagram](network-diagram.png)
+
+## Network
+
+All traffic enters through the UniFi Cloud Gateway Fiber. The AT&T gateway is in IP Passthrough, so the UCG holds the public IP and sees all traffic. The UCG splits the network into three VLANs.
+
+| Zone | Subnet | Members | Can reach |
+| --- | --- | --- | --- |
+| Trusted VLAN | 192.168.2.0/24 | Mac mini, MacBook Air, Kali VM | Everything (admin) |
+| IoT / guest VLAN | 192.168.3.0/24 | Smart devices, guest Wi-Fi, later the Pi honeypot | Internet only |
+| Lab VLAN | 192.168.4.0/24 | Ubuntu server and every KVM VM | Internet; not the Trusted VLAN |
+| Isolated network (saved, not used yet) | Inside the server | Malware samples later | Nothing outside the server |
+
+### Firewall rules, in order
+
+1. **Trusted → Lab:** allow (SSH, web UIs, attack traffic from Kali).
+2. **Lab → Trusted:** block new connections.
+3. **IoT / guest → Trusted and Lab:** block.
+4. **WAN → anything:** block. Remote access will go through the UCG's WireGuard VPN.
+
+Planned rules for the Pi honeypot: Trusted → Pi SSH on an admin port only; IoT → Pi allowed, so the decoy catches scanners; Pi → Lab only to Wazuh's log ports; Pi → Internet blocked except OS updates.
+
+### Fixed addresses
+
+| Host | IP | Notes |
+| --- | --- | --- |
+| UCG Fiber (Lab VLAN) | 192.168.4.1 | Source of the CEF syslog |
+| Ubuntu server (`br0`) | 192.168.4.181 | UniFi fixed-IP reservation on the bridge's MAC |
+| DC01 | 192.168.4.10 | DNS for `homelab.internal` |
+
+## Ubuntu server
+
+| Service | Runs as | Port | Name |
+| --- | --- | --- | --- |
+| Caddy | Native | 80, 443 | Routes the `*.lab` names |
+| Wazuh manager, indexer, dashboard | Native | 1514/1515 (agents), 514/udp (UniFi syslog), 5601 (dashboard) | `https://wazuh.lab` |
+| Cockpit | Native | 9090 | `https://vm.lab` |
+| DFIR-IRIS | Docker | 8443 | `https://iris.lab` |
+| Shuffle | Docker | 3001 (OpenSearch on 127.0.0.1:9201) | `https://shuffle.lab` |
+| KVM/libvirt | Native | none | Five VMs on `br0` |
+
+### Virtual machines
+
+| VM | Role | OS | Virtual hardware | Monitoring |
+| --- | --- | --- | --- | --- |
+| DC01 | Domain controller and DNS for `homelab.internal` | Windows Server 2025 | BIOS, virtio disk and NIC | Wazuh agent, Sysmon |
+| WS01, WS02 | Domain-joined workstations | Windows 11 Enterprise | UEFI, TPM 2.0 (swtpm), virtio | Wazuh agent, Sysmon |
+| ms3-ub1404 | Vulnerable target (Metasploitable3) | Ubuntu 14.04 | SATA disk, e1000 NIC | Network only |
+| ms3-win2k8 | Vulnerable target (Metasploitable3) | Windows Server 2008 R2 | `pc` chipset, IDE disk, e1000 NIC | Network only |
+| Kali | Attacker | Kali Linux | VMware Fusion on the Mac mini | n/a |
+
+## `.lab` names and reverse proxy
+
+UniFi has a Host (A) record for each name, and Caddy sends each name to its service. Caddy is its own certificate authority (`local_certs`), and its root certificate is trusted on my Macs, so every service opens with a padlock and no port number.
+
+```
+{
+	local_certs
+}
+
+(selfsigned_upstream) {
+	transport http {
+		tls_insecure_skip_verify
+	}
+}
+
+wazuh.lab   { reverse_proxy https://127.0.0.1:5601 { import selfsigned_upstream } }
+iris.lab    { reverse_proxy https://127.0.0.1:8443 { import selfsigned_upstream } }
+shuffle.lab { reverse_proxy 127.0.0.1:3001 }
+vm.lab      { reverse_proxy https://127.0.0.1:9090 { import selfsigned_upstream } }
+```
+
+Other changes this needed:
+
+- **Wazuh dashboard:** `server.port: 5601` in `/etc/wazuh-dashboard/opensearch_dashboards.yml`.
+- **Cockpit:** `/etc/cockpit/cockpit.conf` needs `Origins = https://vm.lab wss://vm.lab` and `ProtocolHeader = X-Forwarded-Proto`, or it refuses logins through the proxy.
+
+Agents, the UniFi syslog and the Wazuh → IRIS and Wazuh → Shuffle integrations bypass Caddy.
