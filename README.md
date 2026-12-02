@@ -48,6 +48,7 @@ Automation is **notify-only** by design. I run attacks from Kali and my Macs, so
 | [`build-log/`](build-log/) | How it was built, phase by phase: what broke and how I fixed it |
 | [`detections/`](detections/) | Custom Wazuh rules and the Windows logging setup (GPO, Sysmon, agent config) |
 | [`attack-scenarios/`](attack-scenarios/) | Attacks run against the lab, and what the SOC saw |
+| [`investigations/`](investigations/) | Each alert worked as an incident case, ending in a report that follows the NIST SP 800-61 incident response lifecycle |
 | [`docs/lessons-learned.md`](docs/lessons-learned.md) | Every problem I hit, with cause and fix |
 
 ## Component repos

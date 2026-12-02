@@ -73,6 +73,10 @@ Both IRIS alerts carry the full Windows event: source IP, port, target account, 
 - An attacker spraying slower than 4 accounts per 5 minutes stays under 100300. A longer window (an hour, for example) is the next tuning step.
 - Kerberos-based spraying (event 4771 instead of 4625) isn't covered yet.
 
+## Investigation
+
+The defender's side of this scenario, from the alert to the incident report: [INV-002](../investigations/INV-002-password-spray.md).
+
 ## Next
 
 - Turn off anonymous SMB access on DC01 and re-test.
