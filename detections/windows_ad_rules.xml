@@ -1,0 +1,38 @@
+<!--
+  Active Directory detections from home-soc-lab scenario 002 (password spray).
+  Install: /var/ossec/etc/rules/windows_ad_rules.xml, chown wazuh:wazuh, chmod 660,
+           /var/ossec/bin/wazuh-analysisd -t, restart wazuh-manager.
+  Builds on Wazuh built-in rules 60122 (logon failure, 4625) and 92652 (successful NTLM network logon, 4624).
+  Rule IDs 100300-100301.
+-->
+<group name="windows,authentication,ad_attacks,">
+
+  <!-- Spray: 4 failed logons for DIFFERENT accounts from the SAME source IP within 5 minutes.
+       ignore="300": fire once per 5 minutes, not once per batch of failures. -->
+  <rule id="100300" level="12" frequency="4" timeframe="300" ignore="300">
+    <if_matched_sid>60122</if_matched_sid>
+    <same_field>win.eventdata.ipAddress</same_field>
+    <different_field>win.eventdata.targetUserName</different_field>
+    <field name="win.eventdata.ipAddress" type="pcre2" negate="yes">^(-|::1|127\.)</field>
+    <description>Password spray from $(win.eventdata.ipAddress): failed logons for multiple accounts</description>
+    <mitre>
+      <id>T1110.003</id>
+    </mitre>
+    <group>authentication_failures,password_spray,</group>
+  </rule>
+
+  <!-- Compromise: successful network logon from an IP that was just spraying -->
+  <rule id="100301" level="13" timeframe="300">
+    <if_sid>92652</if_sid>
+    <if_matched_sid>100300</if_matched_sid>
+    <same_field>win.eventdata.ipAddress</same_field>
+    <field name="win.eventdata.targetUserName" negate="yes">ANONYMOUS LOGON</field>
+    <description>Password spray succeeded: $(win.eventdata.targetUserName) logged on from $(win.eventdata.ipAddress) after a spray</description>
+    <mitre>
+      <id>T1110.003</id>
+      <id>T1078.002</id>
+    </mitre>
+    <group>authentication_success,password_spray,</group>
+  </rule>
+
+</group>

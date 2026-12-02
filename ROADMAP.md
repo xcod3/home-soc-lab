@@ -25,9 +25,14 @@ I built this from the network inward, confirming that logs arrive before adding 
 ## Next
 
 - [ ] Confirm Sysmon and PowerShell events in Wazuh; take "monitored" snapshots
-- [ ] Decide IPS mode for attack tests: detect-only on the Lab VLAN, or allow-list Kali
+- [x] IPS mode for attack tests: switch to detect-only during exercises
 - [ ] Kali → Lab firewall policy in UniFi
-- [ ] First attack exercise from Kali, traced in Wazuh and IRIS
+- [x] First attack exercise from Kali: [scenario 002, password spray](attack-scenarios/002-password-spray.md), with custom detections 100300/100301
+- [ ] Disable anonymous (null) SMB sessions on DC01
+- [ ] Investigate and tune rule 92058 (Application Compatibility Database) noise
+- [ ] Rename the domain controller from its default hostname
+- [ ] Re-arm or rebuild DC01 before the Windows Server evaluation expires
+- [ ] Scenario 003: Kerberoasting
 - [ ] Shuffle approval step: Approve / Deny in Telegram before any automated action
 - [ ] Shuffle enrichment: VirusTotal and AbuseIPDB lookups on alert IPs and hashes
 - [ ] Suricata on `br0` to see traffic between VMs
