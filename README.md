@@ -64,8 +64,9 @@ Automation is **notify-only** by design. I run attacks from Kali and my Macs, so
 | --- | --- |
 | [unifi-wazuh](https://github.com/xcod3/unifi-wazuh) | Decoder and rules that turn UniFi CEF logs into Wazuh alerts |
 | [wazuh-iris-shuffle](https://github.com/xcod3/wazuh-iris-shuffle) | Wazuh → DFIR-IRIS integration and the Shuffle → Telegram workflows |
+| [soc-agents](https://github.com/xcod3/soc-agents) | The AI SOC: seven agents, a log sanitizer and the Tier 1 triage service (Tier 1 is running, the other six are stubs) |
 
-The triage agent lives in a private repo, `soc-agents`, because it will hold test cases built from real alerts.
+Only attacks I run myself are written up in these repos. If the lab is ever attacked for real, that investigation stays private.
 
 ## Design decisions
 

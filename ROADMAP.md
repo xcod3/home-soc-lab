@@ -56,6 +56,7 @@ I built this from the network inward, confirming that logs arrive before adding 
 
 - [ ] SOC Manager routes cases between agents and stops at the approval gates
 - [ ] Scheduled threat hunts
+- [ ] AI vs. AI: run AI pentesting agents such as ARTEX from Kali and measure how well the AI SOC detects, triages and responds
 - [ ] WireGuard VPN on the UCG Fiber, with dynamic DNS
 - [ ] Raspberry Pi honeypot (OpenCanary) on the IoT VLAN with a Wazuh agent
 - [ ] Wazuh agents on the Macs and cloud VMs
