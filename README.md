@@ -5,6 +5,7 @@ A home lab built from scratch to practise security operations end to end:
 - **Network:** a segmented home network with a UniFi gateway doing IDS/IPS.
 - **Enterprise targets:** an Active Directory domain with Windows workstations and vulnerable targets on KVM.
 - **SOC stack:** Wazuh (SIEM), DFIR-IRIS (case management) and Shuffle (SOAR), with alerts sent to my phone.
+- **Local AI:** a language model on the server's own GPU triages every new alert before I open it. No alert goes to a hosted AI service.
 - **Attacker:** Kali, attacking all of it, with every step traced in the SIEM.
 
 ![Network diagram](architecture/network-diagram.png)
@@ -21,7 +22,9 @@ A home lab built from scratch to practise security operations end to end:
 | Vulnerable targets | Metasploitable3 (Ubuntu 14.04, Windows Server 2008 R2) | ✅ |
 | Endpoint telemetry | Wazuh agents, Sysmon and advanced audit policy pushed by GPO | ✅ |
 | Case management | DFIR-IRIS: every alert at level 7 and above becomes an IRIS alert | ✅ |
-| SOAR | Shuffle: level 10 and above go to Telegram | ✅ |
+| SOAR | Shuffle: level 10 and above go to Telegram, plus the AI triage notices | ✅ |
+| Local LLM | Ollama with `qwen3:8b` on an RTX 3070; Open WebUI as a private chat | ✅ |
+| AI triage | Tier 1 agent: comments on each new IRIS alert with a verdict, a severity and next steps | ✅ Running, tuning is next |
 | Access | `.lab` DNS names in UniFi + Caddy reverse proxy with its own certificate authority | ✅ |
 | Attacker | Kali in VMware on the Mac mini | ✅ |
 
@@ -36,6 +39,10 @@ flowchart LR
     W -- "level ≥ 7" --> IRIS[DFIR-IRIS<br/>alerts / cases]
     W -- "level ≥ 7" --> SH[Shuffle]
     SH -- "level ≥ 10" --> TG[Telegram]
+    IRIS -- "new alerts" --> T1[Tier 1 triage agent]
+    T1 <--> LLM[Ollama<br/>qwen3:8b]
+    T1 -- "comment" --> IRIS
+    T1 -- "sanitized notice" --> SH
 ```
 
 Automation is **notify-only** by design. I run attacks from Kali and my Macs, so nothing gets blocked or closed automatically. Any future automated action will wait for my approval in Telegram first.
@@ -56,7 +63,9 @@ Automation is **notify-only** by design. I run attacks from Kali and my Macs, so
 | Repo | What it is |
 | --- | --- |
 | [unifi-wazuh](https://github.com/xcod3/unifi-wazuh) | Decoder and rules that turn UniFi CEF logs into Wazuh alerts |
-| [wazuh-iris-shuffle](https://github.com/xcod3/wazuh-iris-shuffle) | Wazuh → DFIR-IRIS integration and the Shuffle → Telegram workflow |
+| [wazuh-iris-shuffle](https://github.com/xcod3/wazuh-iris-shuffle) | Wazuh → DFIR-IRIS integration and the Shuffle → Telegram workflows |
+
+The triage agent lives in a private repo, `soc-agents`, because it will hold test cases built from real alerts.
 
 ## Design decisions
 
@@ -64,6 +73,7 @@ Automation is **notify-only** by design. I run attacks from Kali and my Macs, so
 - **The VMs are bridged onto the Lab VLAN rather than an isolated network.** That way Kali, running on the Mac mini in the Trusted VLAN, can reach them. This is an **accepted risk**, covered by the UCG's IDS/IPS and the Wazuh agents. An isolated libvirt network is defined and saved for malware work later.
 - **Traffic between VMs never passes the gateway's IDS.** It's switched inside the server on `br0`. That's a known blind spot: Wazuh agents cover part of it today, and Suricata on `br0` is next on the roadmap.
 - **Automation needs a human.** Shuffle notifies me but never acts by itself, so my own attack tests don't lock me out.
+- **The LLM runs locally.** Alerts hold real usernames, hosts and IPs, so they're triaged on my own GPU. An 8B model is weaker than a hosted one, so it advises and I decide.
 - **Caddy owns port 443.** The Wazuh dashboard moved to 5601, so every service gets a `https://<name>.lab` address with no port and a trusted certificate.
 
 ## Hardware
@@ -72,7 +82,7 @@ Automation is **notify-only** by design. I run attacks from Kali and my Macs, so
 | --- | --- |
 | UniFi Cloud Gateway Fiber | Gateway, firewall, IDS/IPS, VPN, local DNS |
 | UniFi U7 Pro | Wi-Fi, one SSID per VLAN |
-| Ubuntu Server (with GPU) | Hypervisor, SIEM, SOC tools; later the LLM |
+| Ubuntu Server (32 GB RAM, RTX 3070 8 GB) | Hypervisor, SIEM, SOC tools, local LLM |
 | Mac mini (M6) | Desk workstation, Kali VM |
 | MacBook Air (M2) | Portable workstation |
 

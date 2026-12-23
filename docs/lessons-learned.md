@@ -27,8 +27,15 @@ The general lessons. Details are in each [build-log](../build-log/) entry.
 - Old images, like Windows Server 2008 R2, need hardware that matches what they were installed on (IDE, the `pc` chipset).
 - GPO startup scripts on Windows 11 need "Always wait for the network".
 
+## Local LLM
+
+- Check the prompt's real token count against the context size. Ollama cuts a prompt that's too long without an error.
+- An 8B model reads an alert well but applies rules badly. Put the rules in code.
+- Test with fixed cases and expected answers before trusting it with real alerts.
+
 ## Security hygiene
 
 - Secrets end up in screenshots, browser tabs and exported workflows. Sanitize before sharing, and revoke anything that leaked.
+- A service with no login (Ollama) stays on localhost, with an IP allowlist in front of it.
 - Automate notifications first; automate actions only behind an approval step.
 - Write down accepted risks, with the reason and what covers them.

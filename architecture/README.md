@@ -39,6 +39,9 @@ Planned rules for the Pi honeypot: Trusted → Pi SSH on an admin port only; IoT
 | Cockpit | Native | 9090 | `https://vm.lab` |
 | DFIR-IRIS | Docker | 8443 | `https://iris.lab` |
 | Shuffle | Docker | 3001 (OpenSearch on 127.0.0.1:9201) | `https://shuffle.lab` |
+| Ollama (`qwen3:8b` on the GPU) | Native | 11434, localhost only | `https://llm.lab`, Mac mini only |
+| Open WebUI | Docker | 3100, localhost only | `https://chat.lab` |
+| Tier 1 triage agent (`soc-agents`) | Native, systemd | none | Polls IRIS every minute; notifies through Shuffle |
 | KVM/libvirt | Native | none | Five VMs on `br0` |
 
 ### Virtual machines
@@ -70,11 +73,26 @@ wazuh.lab   { reverse_proxy https://127.0.0.1:5601 { import selfsigned_upstream 
 iris.lab    { reverse_proxy https://127.0.0.1:8443 { import selfsigned_upstream } }
 shuffle.lab { reverse_proxy 127.0.0.1:3001 }
 vm.lab      { reverse_proxy https://127.0.0.1:9090 { import selfsigned_upstream } }
+
+llm.lab {
+	@notmac not remote_ip <MAC_MINI_IP>
+	respond @notmac 403
+	reverse_proxy 127.0.0.1:11434 {
+		header_up Host localhost:11434
+	}
+}
+
+chat.lab {
+	@notmac not remote_ip <MAC_MINI_IP>
+	respond @notmac 403
+	reverse_proxy 127.0.0.1:3100
+}
 ```
 
 Other changes this needed:
 
 - **Wazuh dashboard:** `server.port: 5601` in `/etc/wazuh-dashboard/opensearch_dashboards.yml`.
 - **Cockpit:** `/etc/cockpit/cockpit.conf` needs `Origins = https://vm.lab wss://vm.lab` and `ProtocolHeader = X-Forwarded-Proto`, or it refuses logins through the proxy.
+- **Ollama:** it has no login, and Kali shares the Trusted VLAN with my Macs, so Caddy answers `403` to every address except the Mac mini's. The Mac mini needs a fixed IP in UniFi for this rule to keep working. The `Host` header is rewritten because Ollama expects `localhost`.
 
-Agents, the UniFi syslog and the Wazuh → IRIS and Wazuh → Shuffle integrations bypass Caddy.
+Agents, the UniFi syslog and the Wazuh → IRIS and Wazuh → Shuffle integrations bypass Caddy. So does the triage agent, which reaches IRIS, Ollama and Shuffle on localhost.
