@@ -21,28 +21,44 @@ I built this from the network inward, confirming that logs arrive before adding 
 - [x] Case management: DFIR-IRIS fed by Wazuh alerts at level 7 and above
 - [x] SOAR: Shuffle workflow, Telegram notifications for level 10 and above
 - [x] `.lab` DNS names in UniFi and a Caddy reverse proxy
+- [x] IPS mode for attack tests: switch to detect-only during exercises
+- [x] Sysmon and PowerShell events confirmed in Wazuh; "monitored" snapshots taken
+- [x] First attack exercise from Kali: [scenario 002, password spray](attack-scenarios/002-password-spray.md), with custom detections 100300/100301
+- [x] First incident worked end to end in IRIS: [INV-002](investigations/INV-002-password-spray.md)
+- [x] Local LLM: RTX 3070 (8GB) and 32GB RAM in the server, Ollama running `qwen3:8b`, `llm.lab` open to the Mac mini only
+- [x] Private chat: Open WebUI in Docker at `chat.lab`
+- [x] Tier 1 AI triage: the `soc-agents` service reads new IRIS alerts every minute, triages them on the local LLM and comments on the alert; it never closes or blocks anything
+- [x] AI triage notices in Telegram through a second Shuffle workflow, with sanitized values only; tested end to end with an SSH brute force
 
 ## Next
 
-- [ ] Confirm Sysmon and PowerShell events in Wazuh; take "monitored" snapshots
-- [x] IPS mode for attack tests: switch to detect-only during exercises
+### AI SOC
+
+- [ ] Tune Tier 1 triage on real, sanitized alerts; it passes 3 of the 5 synthetic test cases
+- [ ] Log exercise windows, so triage labels my own attacks as exercises
+- [ ] Shuffle approval step: Approve / Deny in Telegram before any automated action
+- [ ] Shuffle enrichment: VirusTotal and AbuseIPDB lookups on alert IPs and hashes
+- [ ] Compare `qwen3.5:9b` with `qwen3:8b` on the triage test cases
+- [ ] Write the other six agents: Tier 2, Tier 3 (hunts on request), CTI, Detection Engineer, DFIR and SOC Manager
+
+### Lab and detections
+
+- [ ] Disable anonymous (null) SMB sessions on DC01, then close the other [open actions from INV-002](investigations/INV-002-password-spray.md#43-actions)
 - [ ] Kali → Lab firewall policy in UniFi
-- [x] First attack exercise from Kali: [scenario 002, password spray](attack-scenarios/002-password-spray.md), with custom detections 100300/100301
-- [ ] Disable anonymous (null) SMB sessions on DC01
 - [ ] Investigate and tune rule 92058 (Application Compatibility Database) noise
 - [ ] Rename the domain controller from its default hostname
 - [ ] Re-arm or rebuild DC01 before the Windows Server evaluation expires
 - [ ] Scenario 003: Kerberoasting
-- [ ] Shuffle approval step: Approve / Deny in Telegram before any automated action
-- [ ] Shuffle enrichment: VirusTotal and AbuseIPDB lookups on alert IPs and hashes
 - [ ] Suricata on `br0` to see traffic between VMs
 - [ ] Conditional forwarder for `lab` on DC01, so domain machines resolve `.lab` names
 
 ## Later
 
+- [ ] SOC Manager routes cases between agents and stops at the approval gates
+- [ ] Scheduled threat hunts
 - [ ] WireGuard VPN on the UCG Fiber, with dynamic DNS
 - [ ] Raspberry Pi honeypot (OpenCanary) on the IoT VLAN with a Wazuh agent
 - [ ] Wazuh agents on the Macs and cloud VMs
 - [ ] Wireless monitoring: Kismet sensor on a Pi, alerts to Wazuh
 - [ ] Wireless attacks against my own SSIDs with a WiFi Pineapple, detected by Kismet
-- [ ] Splunk as a second SIEM, and a local LLM on the server's GPU
+- [ ] Splunk as a second SIEM
