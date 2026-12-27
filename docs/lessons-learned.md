@@ -32,6 +32,14 @@ The general lessons. Details are in each [build-log](../build-log/) entry.
 - Check the prompt's real token count against the context size. Ollama cuts a prompt that's too long without an error.
 - An 8B model reads an alert well but applies rules badly. Put the rules in code.
 - Test with fixed cases and expected answers before trusting it with real alerts.
+- Text from outside, such as an email, can try to instruct the model. Let code decide what matters, and let the model only explain.
+
+## Malware and phishing
+
+- Test a VM's isolation from inside it before the first sample goes in.
+- Move samples on read-only media, so the analysis VM never needs a network.
+- Passing SPF, DKIM and DMARC only shows that the domain wasn't forged.
+- Invent test emails from scratch. A leak check finds addresses and names, not a subject line copied from a real one.
 
 ## Security hygiene
 

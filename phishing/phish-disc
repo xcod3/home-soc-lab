@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Put the saved emails on a read-only disc and load it into the REMnux VM.
+
+The emails are the .eml files that phish-send left in the output folder. It also
+takes the original email out of any forward (as attachment) found in the export
+folder, for mailboxes that export .eml files. Nothing is opened, rendered or
+run, and no link is followed.
+
+Usage: phish-disc [--no-insert] [export folder] [output folder]
+"""
+import base64
+import email
+import email.policy
+import hashlib
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+VM, DRIVE = "remnux", "hda"
+IMAGES = Path("/var/lib/libvirt/images")
+
+
+class AsReceived(email.policy.Compat32):
+    """Keep every header byte for byte, because DKIM signatures cover them."""
+
+    def header_source_parse(self, sourcelines):
+        name, value = sourcelines[0].split(":", 1)
+        return name, (value + "".join(sourcelines[1:])).rstrip("\r\n")
+
+    def header_fetch_parse(self, name, value):
+        return super().header_fetch_parse(name, value.lstrip(" \t"))
+
+    def fold_binary(self, name, value):
+        return f"{name}:{value}{self.linesep}".encode("ascii", "surrogateescape")
+
+
+def original_emails(raw):
+    """Yield the bytes of every email attached to this one."""
+    policy = AsReceived(mangle_from_=False, linesep="\r\n" if b"\r\n" in raw else "\n")
+    stack = [email.message_from_bytes(raw, policy=policy)]
+    while stack:
+        part = stack.pop()
+        if part.get_content_type() == "message/rfc822":
+            inner = part.get_payload()
+            data = inner[0].as_bytes(policy=policy) if isinstance(inner, list) and inner else b""
+            if part.get("Content-Transfer-Encoding", "").strip().lower() == "base64":
+                data = base64.b64decode(data)
+            if data.strip():
+                yield data
+        elif part.is_multipart():
+            stack.extend(reversed(part.get_payload()))
+        elif (part.get_filename() or "").lower().endswith(".eml"):
+            data = part.get_payload(decode=True) or b""
+            if data.strip():
+                yield data
+
+
+def main():
+    args = [a for a in sys.argv[1:] if a != "--no-insert"]
+    insert = "--no-insert" not in sys.argv
+    export = Path(args[0]) if args else Path.home() / "phish/export"
+    out = Path(args[1]) if len(args) > 1 else Path.home() / "phish/samples"
+    out.mkdir(parents=True, exist_ok=True, mode=0o700)
+
+    seen, without = 0, 0
+    for path in sorted(export.rglob("*.eml")):
+        seen += 1
+        found = list(original_emails(path.read_bytes()))
+        without += not found
+        for data in found:
+            digest = hashlib.sha256(data).hexdigest()
+            target = out / f"{digest[:12]}.eml"
+            if not target.exists():
+                target.write_bytes(data)
+                target.chmod(0o600)
+
+    samples = sorted(out.glob("*.eml"))
+    print(f"{seen} exported, {without} without an attached email, {len(samples)} samples in total")
+    if not samples:
+        sys.exit("Nothing to put on a disc.")
+    if not insert:
+        return
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        disc = tmp / "disc"
+        disc.mkdir()
+        lines = []
+        for sample in samples:
+            data = sample.read_bytes()
+            (disc / sample.name).write_bytes(data)
+            lines.append(f"{hashlib.sha256(data).hexdigest()}  {sample.name}\n")
+        (disc / "SHA256SUMS").write_text("".join(lines))
+        iso = tmp / "samples.iso"
+        subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-J", "-r", "-V", "SAMPLES",
+                        "-o", str(iso), str(disc)], check=True)
+        # A new name each time, because the VM may still hold the old disc.
+        dest = IMAGES / f"samples-{time.strftime('%Y%m%d-%H%M%S')}.iso"
+        subprocess.run(["sudo", "install", "-m", "600", str(iso), str(dest)], check=True)
+
+    subprocess.run(["sudo", "virsh", "change-media", VM, DRIVE, "--eject", "--live", "--force"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["sudo", "virsh", "change-media", VM, DRIVE, str(dest), "--insert", "--live"], check=True)
+    print(f"Disc loaded in {VM}: {len(samples)} samples")
+
+
+if __name__ == "__main__":
+    main()

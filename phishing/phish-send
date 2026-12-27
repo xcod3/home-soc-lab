@@ -1,0 +1,43 @@
+#!/bin/bash
+# Send the emails selected in Apple Mail to the lab server, open an IRIS alert for each, then load them into REMnux.
+set -euo pipefail
+# My lab server. Set PHISH_SERVER to use your own.
+SERVER="${PHISH_SERVER:-xc0d3@192.168.4.181}"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+# Copy the raw source of each selected email. Nothing is opened or rendered.
+cat > "$tmp/copy.js" <<'JS'
+function run(argv) {
+  const picked = Application("Mail").selection() || [];
+  return picked.map((message, i) => {
+    $(message.source()).writeToFileAtomicallyEncodingError(
+      `${argv[0]}/${i + 1}.raw`, true, $.NSUTF8StringEncoding, null);
+    // Drop control characters, so a hostile subject can't change the terminal.
+    return `${message.subject()}  |  ${message.sender()}`.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
+  }).join("\n");
+}
+JS
+osascript -l JavaScript "$tmp/copy.js" "$tmp" > "$tmp/list"
+
+mkdir "$tmp/out"
+n=0
+while IFS= read -r line; do
+  n=$((n + 1))
+  raw="$tmp/$n.raw"
+  [ -s "$raw" ] || { echo "Select at least one email in Apple Mail first."; exit 1; }
+  name="$(shasum -a 256 "$raw" | cut -c1-12).eml"
+  mv "$raw" "$tmp/out/$name"
+  printf '%s  %s\n' "$name" "$line"
+done < "$tmp/list"
+
+read -r -p "Send these $n email(s) to the lab? [y/N] " answer
+case "$answer" in [yY]*) ;; *) echo "Nothing sent."; exit 0 ;; esac
+
+# One shared connection, so SSH asks for a password only once.
+ssh_opts=(-o ControlMaster=auto -o "ControlPath=$tmp/c" -o ControlPersist=60)
+ssh "${ssh_opts[@]}" "$SERVER" 'mkdir -p -m 700 ~/phish/samples'
+scp -q "${ssh_opts[@]}" "$tmp"/out/*.eml "$SERVER:phish/samples/"
+echo "Sent. Opening IRIS alerts, then loading the disc..."
+# A failed alert is shown but doesn't stop the disc. Run ~/phish/phish-iris on the server to retry it.
+ssh -t "${ssh_opts[@]}" "$SERVER" '~/phish/phish-iris; ~/phish/phish-disc'

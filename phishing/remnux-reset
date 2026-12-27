@@ -1,0 +1,32 @@
+#!/bin/bash
+# Roll the REMnux VM back to its clean snapshot and start it again.
+# Usage: remnux-reset [-y]     (-y skips the question)
+set -euo pipefail
+VM=remnux
+SNAPSHOT=clean
+NETWORK=isolated
+
+if ! sudo virsh snapshot-info "$VM" "$SNAPSHOT" > /dev/null; then
+  echo "Snapshot '$SNAPSHOT' of '$VM' not found. Nothing was changed."
+  exit 1
+fi
+
+if [ "${1:-}" != "-y" ]; then
+  read -r -p "Erase everything done in $VM since '$SNAPSHOT'? [y/N] " answer
+  case "$answer" in [yY]*) ;; *) echo "Nothing was changed."; exit 0 ;; esac
+fi
+
+if [ "$(sudo virsh domstate "$VM" | head -1)" != "shut off" ]; then
+  sudo virsh destroy "$VM"    # powers the VM off, doesn't delete it
+fi
+sudo virsh snapshot-revert "$VM" "$SNAPSHOT"
+
+# Don't start it unless every network card is on the isolated network.
+if sudo virsh domiflist "$VM" | awk -v net="$NETWORK" 'NR > 2 && NF && $3 != net { bad = 1 } END { exit !bad }'; then
+  echo "STOP: $VM is not on the '$NETWORK' network, so it was left off."
+  sudo virsh domiflist "$VM"
+  exit 1
+fi
+
+sudo virsh start "$VM"
+echo "$VM is back to '$SNAPSHOT'. The CD drive is empty: run phish-send on the Mac to load samples."

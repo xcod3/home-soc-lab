@@ -29,6 +29,9 @@ I built this from the network inward, confirming that logs arrive before adding 
 - [x] Private chat: Open WebUI in Docker at `chat.lab`
 - [x] Tier 1 AI triage: the `soc-agents` service reads new IRIS alerts every minute, triages them on the local LLM and comments on the alert; it never closes or blocks anything
 - [x] AI triage notices in Telegram through a second Shuffle workflow, with sanitized values only; tested end to end with an SSH brute force
+- [x] REMnux VM on an isolated network, updated and with a clean snapshot
+- [x] Phishing reports: one command turns an email from Apple Mail into an IRIS alert and a read-only sample disc ([scripts](phishing/))
+- [x] Tier 1 triage of reported emails, with fixed rules setting the lowest verdict
 
 ## Next
 
@@ -56,6 +59,7 @@ I built this from the network inward, confirming that logs arrive before adding 
 
 - [ ] SOC Manager routes cases between agents and stops at the approval gates
 - [ ] Scheduled threat hunts
+- [ ] FLARE-VM on Windows, next to REMnux, for Windows malware
 - [ ] AI vs. AI: run AI pentesting agents such as ARTEX from Kali and measure how well the AI SOC detects, triages and responds
 - [ ] WireGuard VPN on the UCG Fiber, with dynamic DNS
 - [ ] Raspberry Pi honeypot (OpenCanary) on the IoT VLAN with a Wazuh agent

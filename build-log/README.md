@@ -10,5 +10,6 @@ How the lab was built, phase by phase. Each entry covers what I did, what broke,
 | 4 | [Windows logging by GPO](04-windows-logging.md) |
 | 5 | [SOC stack: IRIS, Shuffle, Telegram and Caddy](05-soc-stack.md) |
 | 6 | [Local LLM and Tier 1 AI triage](06-local-ai.md) |
+| 7 | [REMnux and phishing triage](07-phishing-lab.md) |
 
 New entries are added as the lab grows.

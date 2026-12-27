@@ -1,0 +1,4 @@
+<network>
+  <name>isolated</name>
+  <bridge name="virbr-iso"/>
+</network>

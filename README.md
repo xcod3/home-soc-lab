@@ -6,6 +6,7 @@ A home lab built from scratch to practise security operations end to end:
 - **Enterprise targets:** an Active Directory domain with Windows workstations and vulnerable targets on KVM.
 - **SOC stack:** Wazuh (SIEM), DFIR-IRIS (case management) and Shuffle (SOAR), with alerts sent to my phone.
 - **Local AI:** a language model on the server's own GPU triages every new alert before I open it. No alert goes to a hosted AI service.
+- **Phishing and malware analysis:** emails I report become IRIS alerts, and are taken apart in a REMnux VM with no network.
 - **Attacker:** Kali, attacking all of it, with every step traced in the SIEM.
 
 ![Network diagram](architecture/network-diagram.png)
@@ -24,7 +25,9 @@ A home lab built from scratch to practise security operations end to end:
 | Case management | DFIR-IRIS: every alert at level 7 and above becomes an IRIS alert | ✅ |
 | SOAR | Shuffle: level 10 and above go to Telegram, plus the AI triage notices | ✅ |
 | Local LLM | Ollama with `qwen3:8b` on an RTX 3070; Open WebUI as a private chat | ✅ |
-| AI triage | Tier 1 agent: comments on each new IRIS alert with a verdict, a severity and next steps | ✅ Running, tuning is next |
+| AI triage | Tier 1 agent: comments on each new IRIS alert and each reported email with a verdict, a severity and next steps | ✅ Running, tuning is next |
+| Phishing triage | One command sends an email from Apple Mail to the lab: fixed rules score it, IRIS records it, Tier 1 explains it | ✅ |
+| Malware analysis | REMnux VM on an isolated network, samples on a read-only disc, clean snapshot to roll back to | ✅ |
 | Access | `.lab` DNS names in UniFi + Caddy reverse proxy with its own certificate authority | ✅ |
 | Attacker | Kali in VMware on the Mac mini | ✅ |
 
@@ -43,6 +46,9 @@ flowchart LR
     T1 <--> LLM[Ollama<br/>qwen3:8b]
     T1 -- "comment" --> IRIS
     T1 -- "sanitized notice" --> SH
+    MAIL[Reported email<br/>Apple Mail] -- "phish-send" --> PI[phish-iris<br/>fixed rules]
+    PI -- "phishing alert" --> IRIS
+    PI -. "read-only disc" .-> RX[REMnux<br/>isolated VM]
 ```
 
 Automation is **notify-only** by design. I run attacks from Kali and my Macs, so nothing gets blocked or closed automatically. Any future automated action will wait for my approval in Telegram first.
@@ -54,6 +60,7 @@ Automation is **notify-only** by design. I run attacks from Kali and my Macs, so
 | [`architecture/`](architecture/) | Network, VLANs, firewall rules, IP plan, server stack, `.lab` names |
 | [`build-log/`](build-log/) | How it was built, phase by phase: what broke and how I fixed it |
 | [`detections/`](detections/) | Custom Wazuh rules and the Windows logging setup (GPO, Sysmon, agent config) |
+| [`phishing/`](phishing/) | Scripts that turn a suspicious email into an IRIS alert and a REMnux sample, with setup steps |
 | [`attack-scenarios/`](attack-scenarios/) | Attacks run against the lab, and what the SOC saw |
 | [`investigations/`](investigations/) | Each alert worked as an incident case, ending in a report that follows the NIST SP 800-61 incident response lifecycle |
 | [`docs/lessons-learned.md`](docs/lessons-learned.md) | Every problem I hit, with cause and fix |
@@ -64,14 +71,15 @@ Automation is **notify-only** by design. I run attacks from Kali and my Macs, so
 | --- | --- |
 | [unifi-wazuh](https://github.com/xcod3/unifi-wazuh) | Decoder and rules that turn UniFi CEF logs into Wazuh alerts |
 | [wazuh-iris-shuffle](https://github.com/xcod3/wazuh-iris-shuffle) | Wazuh → DFIR-IRIS integration and the Shuffle → Telegram workflows |
-| [soc-agents](https://github.com/xcod3/soc-agents) | The AI SOC: seven agents, a log sanitizer and the Tier 1 triage service (Tier 1 is running, the other six are stubs) |
+| [soc-agents](https://github.com/xcod3/soc-agents) | The AI SOC: seven agents, a log sanitizer and the Tier 1 triage service for alerts and reported emails (Tier 1 is running, the other six are stubs) |
 
-Only attacks I run myself are written up in these repos. If the lab is ever attacked for real, that investigation stays private.
+Only attacks I run myself are written up in these repos. If the lab is ever attacked for real, that investigation stays private, and so does every email I report.
 
 ## Design decisions
 
 - **Wazuh runs natively, not in Docker.** It's the core of the lab and the heaviest service, and a native install is easier to tune and upgrade.
-- **The VMs are bridged onto the Lab VLAN rather than an isolated network.** That way Kali, running on the Mac mini in the Trusted VLAN, can reach them. This is an **accepted risk**, covered by the UCG's IDS/IPS and the Wazuh agents. An isolated libvirt network is defined and saved for malware work later.
+- **The VMs are bridged onto the Lab VLAN rather than an isolated network.** That way Kali, running on the Mac mini in the Trusted VLAN, can reach them. This is an **accepted risk**, covered by the UCG's IDS/IPS and the Wazuh agents. The exception is REMnux, which sits alone on an isolated libvirt network with no route to anything.
+- **Suspicious emails are hostile input, for the model too.** Fixed rules set the lowest verdict and code writes the advice. The model can add suspicion, never remove it.
 - **Traffic between VMs never passes the gateway's IDS.** It's switched inside the server on `br0`. That's a known blind spot: Wazuh agents cover part of it today, and Suricata on `br0` is next on the roadmap.
 - **Automation needs a human.** Shuffle notifies me but never acts by itself, so my own attack tests don't lock me out.
 - **The LLM runs locally.** Alerts hold real usernames, hosts and IPs, so they're triaged on my own GPU. An 8B model is weaker than a hosted one, so it advises and I decide.

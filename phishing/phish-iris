@@ -1,0 +1,474 @@
+#!/usr/bin/env python3
+"""Check each saved email and open an alert in DFIR-IRIS for it.
+
+Reads ~/phish/samples/*.eml as text. It never opens an attachment, renders the
+email, follows a link or looks anything up, so nothing leaves the server. The
+verdict comes from fixed rules, so an email can't talk its way out of one.
+
+Usage: phish-iris [--dry-run] [--again] [file.eml ...]
+  --dry-run   show the alerts without sending them
+  --again     also send emails that already have an alert
+
+Settings are read from ~/phish/iris.env (see iris.env.example).
+"""
+import argparse
+import hashlib
+import json
+import re
+import ssl
+import sys
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from email import message_from_bytes
+from email.header import decode_header, make_header
+from email.utils import parseaddr, parsedate_to_datetime
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urlsplit
+
+HOME = Path.home() / "phish"
+MARK = "[you]"
+
+FREE_MAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com",
+             "aol.com", "icloud.com", "me.com", "proton.me", "protonmail.com", "gmx.com", "gmx.net", "mail.com",
+             "zoho.com", "yandex.com", "mail.ru"}
+# Brand -> the domains it really sends from
+BRANDS = {"apple": ("apple.com", "icloud.com"), "icloud": ("apple.com", "icloud.com"),
+          "microsoft": ("microsoft.com", "office.com", "microsoftonline.com"),
+          "office 365": ("microsoft.com", "office.com"), "onedrive": ("microsoft.com", "onedrive.com"),
+          "google": ("google.com", "youtube.com"), "amazon": ("amazon.com", "amazonses.com"),
+          "paypal": ("paypal.com",), "netflix": ("netflix.com",), "docusign": ("docusign.com", "docusign.net"),
+          "dropbox": ("dropbox.com", "dropboxmail.com"), "facebook": ("facebookmail.com", "facebook.com", "meta.com"),
+          "instagram": ("instagram.com", "facebookmail.com"), "linkedin": ("linkedin.com",),
+          "fedex": ("fedex.com",), "usps": ("usps.com", "usps.gov"), "dhl": ("dhl.com",),
+          "chase": ("chase.com",), "wells fargo": ("wellsfargo.com",), "bank of america": ("bankofamerica.com",),
+          "coinbase": ("coinbase.com",), "geek squad": ("bestbuy.com",), "norton": ("norton.com", "nortonlifelock.com"),
+          "mcafee": ("mcafee.com",), "at&t": ("att.com", "att-mail.com")}
+ROLES = re.compile(r"\b(security|support|service|help ?desk|admin(istrator)?|account|billing|invoice|payment|cloud|"
+                   r"storage|bank|delivery|notification|alert|team|soporte|seguridad|servicio|cuenta|banco)\b", re.I)
+URGENT = re.compile(r"(about to be (lost|deleted|closed)|(will be|has been|was) (suspended|deleted|closed|locked|disabled|"
+                    r"limited)|verify your|confirm your|act now|immediately|urgent|final (notice|warning|reminder)|"
+                    r"last (chance|warning)|within \d+ hours|expir(e|es|ed|ing)|unusual (activity|sign)|storage is full|"
+                    r"payment (failed|declined)|urgente|verifique su|ser[aá] (suspendida|eliminada|cerrada))", re.I)
+OFFER = re.compile(r"(line of credit|credit line|working capital|merchant cash advance|business (loan|funding|capital)|"
+                   r"(loan|funding|credit|loc) (offer|approval)|pre-?approved (for|loan|credit)|personal guarantee|"
+                   r"l[ií]nea de cr[eé]dito|pr[eé]stamo)", re.I)
+SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "cutt.ly", "rebrand.ly", "rb.gy", "t.ly"}
+RUNS = {"exe", "scr", "com", "pif", "bat", "cmd", "ps1", "vbs", "vbe", "js", "jse", "wsf", "hta", "msi", "jar", "lnk",
+        "dll", "cpl", "reg", "app", "pkg", "dmg", "command", "sh", "one"}
+RISKY = {"html", "htm", "shtml", "svg", "iso", "img", "vhd", "zip", "rar", "7z", "gz", "tar", "cab", "docm", "xlsm",
+         "pptm", "xlam", "rtf"}
+TWO_PART = {"co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "co.nz", "co.jp", "com.mx", "com.br", "com.ar",
+            "com.co", "com.pe", "co.in", "co.za", "com.cn", "com.hk", "com.tr", "com.sg"}
+
+
+# ------------------------------------------------------------------ reading
+def clean(value, limit=300):
+    """One safe line: no control or invisible formatting characters, no tags."""
+    text = re.sub(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+", " ", str(value))
+    return re.sub(r"\s+", " ", text.replace("<", "(").replace(">", ")")).strip()[:limit]
+
+
+def decoded(value):
+    try:
+        return str(make_header(decode_header(str(value or ""))))
+    except Exception:  # noqa: BLE001  a malformed header is common in spam
+        return str(value or "")
+
+
+def address(value):
+    """(name, address) of a From-like header, even a malformed one."""
+    raw = re.sub(r"\s+", " ", str(value or ""))
+    found = re.findall(r"[^\s<>\"',;:()]+@[^\s<>\"',;:()]+", raw)
+    addr = parseaddr(raw)[1]
+    addr = addr if "@" in addr else (found[-1] if found else "")
+    name = decoded(raw.rsplit("<", 1)[0] if "<" in raw else "").strip(" \"'<>")
+    return name, addr.lower()
+
+
+def base_domain(host):
+    labels = host.lower().strip(".").split(".")
+    return ".".join(labels[-3:] if ".".join(labels[-2:]) in TWO_PART else labels[-2:])
+
+
+def domain_of(addr):
+    return base_domain(addr.rsplit("@", 1)[1]) if "@" in addr else ""
+
+
+def is_ip(host):
+    return bool(re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}|[0-9a-f:]*:[0-9a-f:]+", host))
+
+
+def defang(text):
+    return re.sub(r"(?i)^http", "hxxp", text).replace(".", "[.]").replace("@", "[@]")
+
+
+class Html(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links, self.images, self.text = [], [], []
+        self.forms = self.scripts = 0
+        self._href, self._label, self._skip = None, [], 0
+
+    def handle_starttag(self, tag, attrs):
+        attrs = {k: v or "" for k, v in attrs}
+        if tag in ("a", "area") and attrs.get("href"):
+            self._close()
+            self._href = attrs["href"]
+        elif tag == "img" and attrs.get("src"):
+            self.images.append(attrs["src"])
+        elif tag == "form":
+            self.forms += 1
+            if attrs.get("action"):
+                self.links.append((attrs["action"], ""))
+        elif tag in ("script", "style"):
+            self.scripts += tag == "script"
+            self._skip += 1
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            self._close()
+        elif tag in ("script", "style"):
+            self._skip = max(0, self._skip - 1)
+
+    def handle_data(self, data):
+        if not self._skip:
+            self.text.append(data)
+            if self._href is not None:
+                self._label.append(data)
+
+    def _close(self):
+        if self._href is not None:
+            self.links.append((self._href, " ".join(self._label)))
+        self._href, self._label = None, []
+
+    def close(self):
+        super().close()
+        self._close()
+
+
+def part_text(part):
+    data = part.get_payload(decode=True) or b""
+    try:
+        return data.decode(part.get_content_charset() or "utf-8", "replace")
+    except LookupError:
+        return data.decode("utf-8", "replace")
+
+
+def file_kind(data):
+    for magic, kind in ((b"MZ", "Windows program"), (b"%PDF", "PDF"), (b"PK\x03\x04", "ZIP or Office file"),
+                        (b"\x7fELF", "Linux program"), (b"\xd0\xcf\x11\xe0", "old Office file"),
+                        (b"\x89PNG", "PNG image"), (b"\xff\xd8\xff", "JPEG image"), (b"GIF8", "GIF image"),
+                        (b"Rar!", "RAR archive"), (b"7z\xbc\xaf", "7-Zip archive")):
+        if data.startswith(magic):
+            return kind
+    if data[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"):
+        return "macOS program"
+    return "HTML" if re.match(rb"\s*<(!doctype html|html)", data[:200], re.I) else "unknown"
+
+
+def read_email(raw):
+    msg = message_from_bytes(raw)
+    page, plain, files = Html(), [], []
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        name, kind = decoded(part.get_filename()), part.get_content_type()
+        attached = part.get_content_disposition() == "attachment"
+        if kind == "text/html" and not attached and not name:
+            html = part_text(part)
+            try:
+                page.feed(html)
+            except Exception:  # noqa: BLE001  broken on purpose: keep the links at least
+                page.links += [(u, "") for u in re.findall(r"https?://[^\s<>\"')\]]+", html)]
+        elif kind == "text/plain" and not attached and not name:
+            plain.append(part_text(part))
+        else:
+            data = part.get_payload(decode=True) or b""
+            files.append({"name": clean(name, 120) or "(no name)", "type": kind, "size": len(data),
+                          "really": file_kind(data), "sha256": hashlib.sha256(data).hexdigest()})
+    page.close()
+    links = [(u, t) for u, t in page.links]
+    links += [(u, "") for u in re.findall(r"https?://[^\s<>\"')\]]+", "\n".join(plain))]
+    def listed(*headers):
+        return {a.lower() for h in headers for v in msg.get_all(h, [])
+                for a in re.findall(r"[^\s<>\"',;:()]+@[^\s<>\"',;:()]+", str(v))}
+
+    from_name, from_addr = address(msg["From"])
+    # Mass mailings often put the sender's own address in To, so that one alone doesn't make it yours.
+    delivered = listed("Delivered-To", "X-Original-To", "Envelope-To", "Original-Recipient")
+    mine = delivered | (listed("To") - {from_addr, address(msg["Reply-To"])[1], address(msg["Return-Path"])[1]})
+    to_itself = bool(from_addr) and from_addr in listed("To") - delivered
+    # Trust only results from the server that wrote the top one: your own mail provider.
+    # Some providers write one per check. The sender can add fake ones further down.
+    results = [str(v).strip() for v in msg.get_all("Authentication-Results", [])]
+    checkers = [base_domain(re.split(r"[;\s]", v, maxsplit=1)[0]) for v in results]
+    auth = " ".join(v for v, checker in zip(results, checkers) if checker == checkers[0])
+    try:
+        sent = parsedate_to_datetime(str(msg["Date"])).astimezone(timezone.utc)
+    except Exception:  # noqa: BLE001
+        sent = None
+    return {"subject": decoded(msg["Subject"]), "from_name": from_name, "from": from_addr,
+            "reply_to": address(msg["Reply-To"])[1], "return_path": address(msg["Return-Path"])[1],
+            "auth": {k.lower(): v.lower() for k, v in reversed(re.findall(r"\b(spf|dkim|dmarc)=(\w+)", auth, re.I))},
+            "sent": sent, "links": links, "images": page.images, "forms": page.forms, "scripts": page.scripts,
+            "text": " ".join(page.text + plain), "files": files, "mine": mine,
+            "to_itself": to_itself, "from_you": from_addr in delivered}
+
+
+# ------------------------------------------------------------------ checking
+def web_links(mail):
+    out = []
+    for url, label in mail["links"]:
+        try:
+            parts = urlsplit(url.strip())
+            host = (parts.hostname or "").lower()
+        except ValueError:
+            continue
+        if parts.scheme.lower() in ("http", "https") and host:
+            # The query is dropped: it often identifies the person who got the email.
+            out.append({"url": f"{parts.scheme.lower()}://{host}{parts.path}"[:300], "host": host, "label": label})
+    return out
+
+
+def check(mail, links):
+    """Return [(points, reason)] from fixed rules."""
+    found = []
+    sender, name = domain_of(mail["from"]), mail["from_name"]
+    head = f"{name} {mail['subject']}".lower()
+
+    brand = next((b for b in BRANDS if re.search(rf"\b{re.escape(b)}\b", head)), None)
+    if brand and sender not in BRANDS[brand]:
+        found.append((3, f"Mentions \"{brand}\" but was sent from {sender or 'no valid address'}"))
+    elif sender in FREE_MAIL and ROLES.search(name):
+        found.append((3, f"Calls itself \"{clean(name, 60)}\" but uses a free {sender} address"))
+    if mail["from_you"]:
+        found.append((3, "Claims to come from your own address"))
+    if mail["to_itself"]:
+        found.append((1, "Addressed to the sender's own address, so you were a hidden recipient"))
+    if re.search(r"@", name) and mail["from"] not in name.lower():
+        found.append((2, "Shows a different email address as its name"))
+    if mail["reply_to"] and mail["reply_to"] != mail["from"]:
+        other = domain_of(mail["reply_to"])
+        if other != sender or sender in FREE_MAIL:
+            found.append((2, "Replies go to a different address"))
+    if mail["return_path"] and domain_of(mail["return_path"]) != sender:
+        found.append((1, f"Bounces go to another domain ({domain_of(mail['return_path'])})"))
+    if "+bnc" in mail["return_path"] and sender in FREE_MAIL:
+        found.append((1, "Relayed through a Google Group"))
+    if mail["auth"].get("dmarc") == "fail":
+        found.append((2, "Failed DMARC, so the sender's domain may be forged"))
+    for test in ("spf", "dkim"):
+        if mail["auth"].get(test) in ("fail", "softfail", "permerror"):
+            found.append((1, f"Failed {test.upper()}"))
+
+    hosts = {link["host"] for link in links}
+    if any(is_ip(h) for h in hosts):
+        found.append((3, "Links straight to an IP address"))
+    if any(label.startswith("xn--") for h in hosts for label in h.split(".")):
+        found.append((2, "Links to a domain with look-alike characters"))
+    if hosts & SHORTENERS:
+        found.append((1, "Uses a link shortener"))
+    for link in links:
+        shown = re.search(r"(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})", link["label"].strip().lower())
+        if shown and " " not in link["label"].strip() and base_domain(shown.group(1)) != base_domain(link["host"]):
+            found.append((3, f"A link shows {clean(shown.group(1), 80)} but goes to {link['host']}"))
+            break
+    if hosts and all(base_domain(h) != sender for h in hosts):
+        found.append((1, "No link goes to the sender's own domain"))
+    if mail["forms"]:
+        found.append((3, "Contains a form to fill in"))
+    if mail["scripts"]:
+        found.append((2, "Contains JavaScript"))
+    if URGENT.search(f"{mail['subject']} {mail['text'][:20000]}"):
+        found.append((1, "Uses urgent or threatening wording"))
+
+    if OFFER.search(f"{mail['subject']} {mail['text'][:20000]}"):
+        found.append((0, "Offers a loan or credit"))  # Spam, not a phishing sign, so no points
+
+    for f in mail["files"]:
+        ext = f["name"].rsplit(".", 1)[-1].lower() if "." in f["name"] else ""
+        if ext in RUNS or f["really"].endswith("program"):
+            found.append((6, f"Attachment can run code: {f['name']} ({f['really']})"))
+        elif ext in RISKY or f["really"] in ("HTML", "RAR archive", "7-Zip archive"):
+            found.append((3, f"Risky attachment type: {f['name']}"))
+    return found
+
+
+def verdict(mail, found):
+    """(label, IRIS severity name, score). Nobody has clicked, so only runnable code is High."""
+    score = sum(points for points, _ in found)
+    if any("can run code" in why for _, why in found):
+        return "Likely malicious", "High", score
+    if score >= 6:
+        return "Likely phishing", "Medium", score
+    if score >= 3:
+        return "Suspicious", "Low", score
+    if any(why == "Offers a loan or credit" for _, why in found):
+        return "Likely spam", "Informational", score
+    return "No strong signs", "Informational", score
+
+
+# ------------------------------------------------------------------ alert
+def build_alert(path, raw):
+    mail = read_email(raw)
+    links = web_links(mail)
+    found = check(mail, links)
+    label, severity, score = verdict(mail, found)
+    digest = hashlib.sha256(raw).hexdigest()
+
+    def safe(text, limit=300):
+        text = clean(text, limit)
+        for mine in mail["mine"]:
+            text = re.sub(re.escape(mine), MARK, text, flags=re.I)
+        return text
+
+    unique = list(dict.fromkeys(link["url"] for link in links))
+    auth = ", ".join(f"{k.upper()} {mail['auth'].get(k, 'not reported')}" for k in ("spf", "dkim", "dmarc"))
+    lines = [f"Verdict: {label} (score {score}, from fixed rules)", "",
+             f"Subject: {safe(mail['subject'])}",
+             f"From: {safe(mail['from_name'], 100) or '(no name)'}, {defang(safe(mail['from'])) or '(none)'}",
+             f"Reply-To: {defang(safe(mail['reply_to'])) or '(same)'}",
+             f"Return-Path: {defang(safe(mail['return_path'])) or '(none)'}",
+             f"Email date: {mail['sent'].isoformat(' ', 'minutes') if mail['sent'] else 'missing or invalid'}",
+             f"Sender checks: {auth}", "", "Why:"]
+    lines += [f"- {safe(why)}{f' (+{points})' if points else ''}" for points, why in sorted(found, reverse=True)] or ["- Nothing stood out"]
+    if label in ("Likely spam", "No strong signs"):
+        lines += ["", "This doesn't mean the sender is honest. Passing sender checks only shows the domain wasn't forged."]
+    lines += ["", f"Links ({len(unique)}, tracking part removed):"]
+    lines += [f"- {defang(safe(u))}" for u in unique[:20]] or ["- none"]
+    lines += ["", f"Files ({len(mail['files'])}):"]
+    lines += [f"- {safe(f['name'])}, {f['type']}, really {f['really']}, {f['size']} bytes, sha256 {f['sha256']}"
+              for f in mail["files"][:20]] or ["- none"]
+    lines += ["", f"Sample: {path.name}, sha256 {digest}", "Open it only in REMnux."]
+
+    iocs = []
+    for addr, what in ((mail["from"], "Sender"), (mail["reply_to"], "Reply-To")):
+        if addr and addr not in mail["mine"]:
+            iocs.append(("email-src", addr, what))
+    trusted = {d for ds in BRANDS.values() for d in ds} | FREE_MAIL
+    hosts = {link["host"] for link in links} | ({mail["return_path"].rsplit("@", 1)[-1]} if mail["return_path"] else set())
+    for host in sorted(hosts):
+        if is_ip(host):
+            iocs.append(("ip-dst", host, "In a link"))
+        elif base_domain(host) not in trusted:
+            iocs.append(("domain", host, "In a link or Return-Path"))
+    iocs += [("sha256", f["sha256"], f"Attachment {safe(f['name'], 80)}") for f in mail["files"]
+             if not f["type"].startswith("image/") or not f["really"].endswith("image")]
+
+    return {"alert_title": f"[Phishing] {label}: {safe(mail['subject'], 150) or '(no subject)'}",
+            "alert_description": "\n".join(lines),
+            "alert_source": "Phishing", "alert_source_ref": f"phish-{digest[:12]}",
+            "severity": severity, "alert_status_id": 2, "alert_customer_id": 1,
+            # When it was reported, because IRIS lists alerts by this time: an old email would be buried.
+            "alert_source_event_time": datetime.now(timezone.utc).isoformat(),
+            "alert_tags": "phishing," + label.lower().replace(" ", "-"),
+            "alert_source_content": {
+                "sample": path.name, "sha256": digest, "email_date": mail["sent"].isoformat() if mail["sent"] else None,
+                "verdict": label, "score": score,
+                "subject": safe(mail["subject"]), "from_name": safe(mail["from_name"]), "from": safe(mail["from"]),
+                "reply_to": safe(mail["reply_to"]), "return_path": safe(mail["return_path"]), "auth": mail["auth"],
+                "reasons": [{"points": p, "reason": safe(w)} for p, w in found],
+                "links": [safe(u) for u in unique[:50]], "files": mail["files"][:50],
+                # For the Tier 1 agent. Only stored in IRIS, on this server.
+                "body": safe(mail["text"], 3200)[:3000]}}, list({ioc[:2]: ioc for ioc in reversed(iocs)}.values())[::-1][:30]
+
+
+class Iris:
+    def __init__(self, env):
+        self.url, self.key = env["IRIS_URL"].rstrip("/"), env["IRIS_API_KEY"]
+        self.public = env.get("IRIS_PUBLIC_URL", "https://iris.lab").rstrip("/")
+        self.ctx = ssl.create_default_context()
+        if env.get("IRIS_VERIFY_TLS", "false").lower() != "true":
+            self.ctx.check_hostname, self.ctx.verify_mode = False, ssl.CERT_NONE
+
+    def call(self, path, body=None):
+        req = urllib.request.Request(self.url + path, data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, context=self.ctx, timeout=30) as resp:
+                answer = json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"IRIS {path}: HTTP {e.code} {e.read().decode(errors='replace')[:300]}") from None
+        except (urllib.error.URLError, ValueError) as e:
+            raise RuntimeError(f"IRIS {path}: {e}") from None
+        if answer.get("status") != "success":
+            raise RuntimeError(f"IRIS {path}: {answer.get('message')}")
+        return answer.get("data")
+
+    def add(self, alert, iocs):
+        """Create the alert, with its indicators if this IRIS accepts them."""
+        # Severity numbers differ between IRIS installs, so look the name up.
+        levels = {s["severity_name"]: s["severity_id"] for s in self.call("/manage/severities/list")}
+        name = alert.pop("severity")
+        if name not in levels:
+            raise RuntimeError(f"IRIS has no severity called {name}")
+        alert["alert_severity_id"] = levels[name]
+        note = ""
+        try:
+            types = {t["type_name"]: t["type_id"] for t in self.call("/manage/ioc-types/list")}
+            tlps = {t["tlp_name"]: t["tlp_id"] for t in self.call("/manage/tlp/list")}
+            listed = [{"ioc_value": value, "ioc_type_id": types[kind], "ioc_tlp_id": tlps.get("amber", 2),
+                       "ioc_description": what, "ioc_tags": "phishing"} for kind, value, what in iocs if kind in types]
+            if listed:
+                return self.call("/alerts/add", dict(alert, alert_iocs=listed))["alert_id"], f"{len(listed)} indicators"
+        except (RuntimeError, KeyError, TypeError) as e:
+            note = f"without indicators ({e})"
+        return self.call("/alerts/add", alert)["alert_id"], note or "no indicators"
+
+
+def settings():
+    path = HOME / "iris.env"
+    if not path.exists():
+        sys.exit(f"{path} is missing. See the install step.")
+    pairs = (line.split("=", 1) for line in path.read_text().splitlines() if "=" in line and not line.startswith("#"))
+    env = {k.strip(): v.strip().strip("\"'") for k, v in pairs}
+    if not env.get("IRIS_URL") or not env.get("IRIS_API_KEY"):
+        sys.exit(f"{path} needs IRIS_URL and IRIS_API_KEY.")
+    return env
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("files", nargs="*", type=Path)
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--again", action="store_true")
+    args = ap.parse_args()
+
+    log = HOME / "alerts.json"
+    sent = json.loads(log.read_text()) if log.exists() else {}
+    iris = None if args.dry_run else Iris(settings())
+    failed = skipped = 0
+    for path in args.files or sorted((HOME / "samples").glob("*.eml")):
+        raw = path.read_bytes()
+        # Line endings differ between ways of saving the same email.
+        key = hashlib.sha256(raw.replace(b"\r\n", b"\n").strip()).hexdigest()
+        if key in sent and not args.again and not args.dry_run:
+            skipped += 1
+            continue
+        try:
+            alert, iocs = build_alert(path, raw)
+            if args.dry_run:
+                print(f"=== {path.name}: {alert['alert_title']}\nSeverity: {alert['severity']}\n{alert['alert_description']}\n")
+                print("Indicators:", ", ".join(f"{kind} {defang(value)}" for kind, value, _ in iocs) or "none", "\n")
+                continue
+            severity = alert["severity"]
+            alert_id, note = iris.add(alert, iocs)
+        except Exception as e:  # noqa: BLE001  one bad email must not stop the rest
+            failed += 1
+            print(f"{path.name}: FAILED, {e}")
+            continue
+        sent[key] = alert_id
+        tmp = log.with_suffix(".tmp")
+        tmp.write_text(json.dumps(sent, indent=1))
+        tmp.replace(log)
+        print(f"{path.name}: IRIS alert #{alert_id}, {severity}, {note}\n  {alert['alert_title']}\n"
+              f"  {iris.public}/alerts?alert_ids={alert_id}")
+    if skipped:
+        print(f"{skipped} already in IRIS, skipped.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

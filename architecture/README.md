@@ -10,8 +10,8 @@ All traffic enters through the UniFi Cloud Gateway Fiber. The AT&T gateway is in
 | --- | --- | --- | --- |
 | Trusted VLAN | 192.168.2.0/24 | Mac mini, MacBook Air, Kali VM | Everything (admin) |
 | IoT / guest VLAN | 192.168.3.0/24 | Smart devices, guest Wi-Fi, later the Pi honeypot | Internet only |
-| Lab VLAN | 192.168.4.0/24 | Ubuntu server and every KVM VM | Internet; not the Trusted VLAN |
-| Isolated network (saved, not used yet) | Inside the server | Malware samples later | Nothing outside the server |
+| Lab VLAN | 192.168.4.0/24 | Ubuntu server and every KVM VM except REMnux | Internet; not the Trusted VLAN |
+| Isolated network (`isolated`) | Inside the server, no IP or DHCP | REMnux | Nothing, not even the server |
 
 ### Firewall rules, in order
 
@@ -41,8 +41,9 @@ Planned rules for the Pi honeypot: Trusted → Pi SSH on an admin port only; IoT
 | Shuffle | Docker | 3001 (OpenSearch on 127.0.0.1:9201) | `https://shuffle.lab` |
 | Ollama (`qwen3:8b` on the GPU) | Native | 11434, localhost only | `https://llm.lab`, Mac mini only |
 | Open WebUI | Docker | 3100, localhost only | `https://chat.lab` |
-| Tier 1 triage agent (`soc-agents`) | Native, systemd | none | Polls IRIS every minute; notifies through Shuffle |
-| KVM/libvirt | Native | none | Five VMs on `br0` |
+| Tier 1 triage agent (`soc-agents`) | Native, systemd | none | Polls IRIS every minute for Wazuh alerts and reported emails; notifies through Shuffle |
+| [`phish-iris` and `phish-disc`](../phishing/) | Scripts, started from the Mac | none | Turn a reported email into an IRIS alert and a REMnux disc |
+| KVM/libvirt | Native | none | Five VMs on `br0`, REMnux on `isolated` |
 
 ### Virtual machines
 
@@ -52,6 +53,7 @@ Planned rules for the Pi honeypot: Trusted → Pi SSH on an admin port only; IoT
 | WS01, WS02 | Domain-joined workstations | Windows 11 Enterprise | UEFI, TPM 2.0 (swtpm), virtio | Wazuh agent, Sysmon |
 | ms3-ub1404 | Vulnerable target (Metasploitable3) | Ubuntu 14.04 | SATA disk, e1000 NIC | Network only |
 | ms3-win2k8 | Vulnerable target (Metasploitable3) | Windows Server 2008 R2 | `pc` chipset, IDE disk, e1000 NIC | Network only |
+| remnux | Malware and phishing analysis | REMnux (Ubuntu 24.04) | BIOS, `pc` chipset, virtio SCSI disk and NIC, CD drive for samples | None: isolated, rolled back to a clean snapshot |
 | Kali | Attacker | Kali Linux | VMware Fusion on the Mac mini | n/a |
 
 ## `.lab` names and reverse proxy
