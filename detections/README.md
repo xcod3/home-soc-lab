@@ -11,6 +11,10 @@
 | 100204 | 12 | IDS/IPS detection marked high risk | [unifi-wazuh](https://github.com/xcod3/unifi-wazuh) |
 | 100300 | 12 | Password spray: failed logons for 4+ different accounts from one IP in 5 min (T1110.003) | [windows_ad_rules.xml](windows_ad_rules.xml), [scenario 002](../attack-scenarios/002-password-spray.md) |
 | 100301 | 13 | Successful logon from an IP that was just spraying (T1110.003, T1078.002) | [windows_ad_rules.xml](windows_ad_rules.xml), [scenario 002](../attack-scenarios/002-password-spray.md) |
+| 100400 | 6 | Cloud VM: web scan or attack attempt from the internet | [cloud_vm_rules.xml](cloud_vm_rules.xml) |
+| 100401 | 6 | Cloud VM: SSH password guessing | [cloud_vm_rules.xml](cloud_vm_rules.xml) |
+| 100402 | 5 | Cloud VM: failed hardening (SCA) check | [cloud_vm_rules.xml](cloud_vm_rules.xml) |
+| 100403 | 13 | Cloud VM: successful login from an IP that was guessing passwords in the last hour (T1110, T1078) | [cloud_vm_rules.xml](cloud_vm_rules.xml) |
 
 ## Built-in rules I rely on
 

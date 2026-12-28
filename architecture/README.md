@@ -20,6 +20,17 @@ All traffic enters through the UniFi Cloud Gateway Fiber. The AT&T gateway is in
 3. **IoT / guest → Trusted and Lab:** block.
 4. **WAN → anything:** block. Remote access will go through the UCG's WireGuard VPN.
 
+### Cloud VM tunnel
+
+A public web server outside my home reports to Wazuh over WireGuard. The lab server opens the tunnel, so rule 4 stays as it is.
+
+| End | Address | Can reach |
+| --- | --- | --- |
+| Cloud VM | 10.77.0.1, listens on UDP 51820 | TCP 1514 on the lab server, nothing else |
+| Lab server | 10.77.0.2, connects out | The cloud VM |
+
+The limit is an nftables guard on the lab server, because the gateway can't see inside the tunnel. Files and setup: [`cloud-vm/`](../cloud-vm/).
+
 Planned rules for the Pi honeypot: Trusted → Pi SSH on an admin port only; IoT → Pi allowed, so the decoy catches scanners; Pi → Lab only to Wazuh's log ports; Pi → Internet blocked except OS updates.
 
 ### Fixed addresses
@@ -43,6 +54,7 @@ Planned rules for the Pi honeypot: Trusted → Pi SSH on an admin port only; IoT
 | Open WebUI | Docker | 3100, localhost only | `https://chat.lab` |
 | Tier 1 triage agent (`soc-agents`) | Native, systemd | none | Polls IRIS every minute for Wazuh alerts and reported emails; notifies through Shuffle |
 | [`phish-iris` and `phish-disc`](../phishing/) | Scripts, started from the Mac | none | Turn a reported email into an IRIS alert and a REMnux disc |
+| WireGuard (`wg0`) | Native | none, connects out | Tunnel to the cloud VM |
 | KVM/libvirt | Native | none | Five VMs on `br0`, REMnux on `isolated` |
 
 ### Virtual machines

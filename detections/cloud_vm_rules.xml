@@ -1,0 +1,42 @@
+<!--
+  Alert tuning for an internet-facing VM, from home-soc-lab build log phase 8.
+  Internet noise stays in Wazuh, below level 7 (IRIS) and level 10 (Telegram).
+  "cloud-web" is an example: use the name your agent has in Wazuh.
+  Install: /var/ossec/etc/rules/cloud_vm_rules.xml, chown wazuh:wazuh, chmod 660,
+           /var/ossec/bin/wazuh-analysisd -t, restart wazuh-manager.
+  Rule IDs 100400-100403.
+-->
+<group name="cloud_vm,">
+
+  <rule id="100400" level="6">
+    <if_sid>31103,31115,31151,31152,31153,31154,31161,31162,31163,31168,31169,31320</if_sid>
+    <location type="pcre2">^\(cloud-web\)</location>
+    <description>Cloud VM: web scan or attack attempt from the internet</description>
+    <group>web,accesslog,attack,</group>
+  </rule>
+
+  <rule id="100401" level="6">
+    <if_sid>2502,5551,5701,5703,5705,5712,5719,5720,5758,5763,40111</if_sid>
+    <location type="pcre2">^\(cloud-web\)</location>
+    <description>Cloud VM: SSH password guessing from the internet</description>
+    <group>authentication_failures,</group>
+  </rule>
+
+  <!-- Built-in rule 40112 can't see rule 100401, so this one replaces it for the VM. -->
+  <rule id="100403" level="13" timeframe="3600">
+    <if_group>authentication_success</if_group>
+    <if_matched_sid>100401</if_matched_sid>
+    <same_srcip />
+    <description>Cloud VM: successful login from an IP that was guessing SSH passwords</description>
+    <mitre><id>T1110</id><id>T1078</id></mitre>
+    <group>authentication_success,</group>
+  </rule>
+
+  <rule id="100402" level="5">
+    <if_sid>19007</if_sid>
+    <location type="pcre2">^\(cloud-web\)</location>
+    <description>Cloud VM hardening check failed: $(sca.check.title)</description>
+    <group>sca,</group>
+  </rule>
+
+</group>

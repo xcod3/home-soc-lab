@@ -32,6 +32,9 @@ I built this from the network inward, confirming that logs arrive before adding 
 - [x] REMnux VM on an isolated network, updated and with a clean snapshot
 - [x] Phishing reports: one command turns an email from Apple Mail into an IRIS alert and a read-only sample disc ([scripts](phishing/))
 - [x] Tier 1 triage of reported emails, with fixed rules setting the lowest verdict
+- [x] Wazuh updated to 4.14.12, with its packages held so a normal upgrade can't change them
+- [x] Cloud VM reports to Wazuh through a [WireGuard tunnel](cloud-vm/) that reaches only the agent port, with its own alert rules (100400–100403)
+- [x] SSH on the cloud VM accepts keys only
 
 ## Next
 
@@ -61,9 +64,9 @@ I built this from the network inward, confirming that logs arrive before adding 
 - [ ] Scheduled threat hunts
 - [ ] FLARE-VM on Windows, next to REMnux, for Windows malware
 - [ ] AI vs. AI: run AI pentesting agents such as ARTEX from Kali and measure how well the AI SOC detects, triages and responds
-- [ ] WireGuard VPN on the UCG Fiber, with dynamic DNS
+- [ ] WireGuard VPN on the UCG Fiber, with dynamic DNS, to reach the lab when I'm away
 - [ ] Raspberry Pi honeypot (OpenCanary) on the IoT VLAN with a Wazuh agent
-- [ ] Wazuh agents on the Macs and cloud VMs
+- [ ] Wazuh agents on the Macs
 - [ ] Wireless monitoring: Kismet sensor on a Pi, alerts to Wazuh
 - [ ] Wireless attacks against my own SSIDs with a WiFi Pineapple, detected by Kismet
 - [ ] Splunk as a second SIEM
