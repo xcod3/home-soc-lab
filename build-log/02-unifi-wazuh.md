@@ -24,6 +24,8 @@ Get the gateway's IDS/IPS, firewall and Wi-Fi events into the SIEM, so network a
 | IDS alerts only at level 3 | Detect-only mode sends event **200**, not 201, and has no `subCategory` field | Rule 100201 matches both event IDs |
 | Empty source IP in alert titles | Known clients have no `src=` field, only `UNIFIsrcClient*` | Descriptions use UniFi's own `msg` field |
 | My own `grep` showed up as an alert | Rule 5402, "sudo to ROOT" | Search on the rule group `"unifi"`, not on keywords |
+| Rule 100202 (firewall) never fires (found 2026-12-28) | UniFi sends IDS/IPS and audit events to the SIEM, but **no firewall connection logs**, even with Syslog Logging on for a policy. tcpdump on UDP 514 showed nothing during a blocked connection. "Firewall Default Policy" stays greyed out in the Activity Logging contents | Open. Firewall *changes* do arrive (event 546) and now alert as rule 100320 |
+| Some IDS alerts name the wrong hosts (found 2026-12-28) | For some routed lab traffic UniFi reports the gateway as the source, and the device names are guesses. Reply signatures (the MySQL "non-allowed host") swap source and destination | Check the target's own logs; the AI triage is told about both |
 
 ## Lessons
 

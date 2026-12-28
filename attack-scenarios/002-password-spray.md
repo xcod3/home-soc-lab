@@ -81,4 +81,4 @@ The defender's side of this scenario, from the alert to the incident report: [IN
 
 - Turn off anonymous SMB access on DC01 and re-test.
 - Approval step: Telegram "Disable `rgarcia`? Approve / Deny", then Shuffle disables the account.
-- Scenario 003: Kerberoasting.
+- A later scenario: Kerberoasting.
