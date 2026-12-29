@@ -83,7 +83,8 @@ The Tier 1 triage comment on the alert, from the local model in 21 seconds. The 
 | --- | --- | --- |
 | Process creation is level 0 by default | User-launched malware goes unnoticed | Fixed: rules 100310/100311 |
 | PowerShell's policy-test file alerts at level 15 | Noise that looks critical | Open: a candidate for a lower level |
-| The triage table still shows the model's severity (High) above the policy's correction (Medium), and labels a local time as UTC | Confusing to read | Open: fix in soc-agents |
+| The triage table showed the model's severity (High) above the policy's correction (Medium) | Confusing to read | Fixed: the table now shows the policy's severity and what the model said (see scenario 004) |
+| The triage table labels a local time as UTC | Confusing to read | Open: fix in soc-agents |
 | WS01 can reach Kali through an allow rule | A path out of the Lab VLAN | Accepted for exercises; paused otherwise |
 
 ## Next
