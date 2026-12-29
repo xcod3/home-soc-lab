@@ -66,6 +66,10 @@ After the allow rule was changed, the reverse shell connected back to Kali:
 
 AI triage on #2668 (before exercise C was declared): true positive, Medium, to Tier 2. It took the alert's direction at face value and told me to investigate Metasploitable, and it mapped T1071.001 instead of T1046.
 
+The scan's Telegram notices. Both name the wrong source: the Nmap one says Metasploitable scanned itself, and the MySQL one says Metasploitable attacked Kali:
+
+![Telegram: 100204 and 100201 from the scan](images/004-0-telegram.jpg)
+
 The triage comment on #2668. The IoCs list the gateway as the source, and the recommendation points at Metasploitable, the victim:
 
 ![Triage of #2668, part 1](images/004-6-iris-triage-1.png)
